@@ -2,6 +2,9 @@ mod blocker;
 mod settings;
 #[cfg(windows)]
 mod webview;
+#[cfg(target_os = "linux")]
+#[path = "webview_linux.rs"]
+mod webview;
 
 use std::{
     path::PathBuf,
@@ -66,11 +69,11 @@ fn apply_settings(app: AppHandle, settings: Settings, refresh: bool) -> Result<V
     *state.engine.write().unwrap() = engine;
     *state.settings.write().unwrap() = settings;
 
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     if let Some(view) = app.get_webview("youtube") {
         webview::update_script(&view, script).map_err(|e| e.to_string())?;
     }
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "linux")))]
     let _ = script;
     Ok(warnings)
 }
@@ -97,27 +100,27 @@ fn youtube(app: &AppHandle) -> Result<Webview, String> {
 #[tauri::command]
 fn nav_back(app: AppHandle) -> Result<(), String> {
     let view = youtube(&app)?;
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     return webview::go_back(&view).map_err(|e| e.to_string());
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "linux")))]
     view.eval("history.back()").map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 fn nav_forward(app: AppHandle) -> Result<(), String> {
     let view = youtube(&app)?;
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     return webview::go_forward(&view).map_err(|e| e.to_string());
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "linux")))]
     view.eval("history.forward()").map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 fn nav_reload(app: AppHandle) -> Result<(), String> {
     let view = youtube(&app)?;
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     return webview::reload(&view).map_err(|e| e.to_string());
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "linux")))]
     view.eval("location.reload()").map_err(|e| e.to_string())
 }
 
@@ -158,9 +161,9 @@ fn resolve_input(input: &str) -> String {
 fn nav_go(app: AppHandle, input: String) -> Result<(), String> {
     let view = youtube(&app)?;
     let url = resolve_input(&input);
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     return webview::navigate(&view, url).map_err(|e| e.to_string());
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "linux")))]
     view.navigate(url.parse().map_err(|e: url::ParseError| e.to_string())?)
         .map_err(|e| e.to_string())
 }
@@ -216,6 +219,7 @@ pub fn run() {
             let (engine, warnings) = blocker::build_engine(&dir, &settings, false);
             let script = blocker::page_script(&engine, &settings, &warnings);
 
+            let data_dir = dir.clone();
             app.manage(AppState {
                 dir,
                 settings: RwLock::new(settings),
@@ -237,27 +241,43 @@ pub fn run() {
                 PhysicalPosition::new(0, 0),
                 PhysicalSize::new(size.width, bar),
             )?;
-            // Windows: start blank so the blocker is in place before YouTube loads.
-            let url = if cfg!(windows) { "about:blank" } else { HOME };
+            // Start blank on platforms with native hooks so the blocker is in place before YouTube loads.
+            let url = if cfg!(any(windows, target_os = "linux")) {
+                "about:blank"
+            } else {
+                HOME
+            };
+            #[allow(unused_mut)]
+            let mut youtube_builder = WebviewBuilder::new("youtube", WebviewUrl::External(url.parse()?));
+            #[cfg(target_os = "linux")]
+            {
+                let ext_dir = webview::prepare_extension(app.handle(), &data_dir)?;
+                youtube_builder = youtube_builder
+                    .data_directory(data_dir.join("youtube"))
+                    .extensions_path(ext_dir);
+            }
             let youtube = window.add_child(
-                WebviewBuilder::new("youtube", WebviewUrl::External(url.parse()?)),
+                youtube_builder,
                 PhysicalPosition::new(0, bar as i32),
                 PhysicalSize::new(size.width, size.height.saturating_sub(bar)),
             )?;
 
             let (w, t, y) = (window.clone(), toolbar, youtube.clone());
             window.on_window_event(move |event| {
-                if let WindowEvent::Resized(_) = event {
+                if let WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } = event {
                     layout(&w, &t, &y);
                 }
             });
 
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "linux"))]
             webview::attach(&youtube, script)?;
-            #[cfg(not(windows))]
+            #[cfg(not(any(windows, target_os = "linux")))]
             let _ = (youtube, script);
             Ok(())
         })
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+
+    #[cfg(target_os = "linux")]
+    webview::cleanup();
 }
