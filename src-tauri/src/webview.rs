@@ -1,7 +1,7 @@
 //! WebView2 hooks: request blocking and document-start script injection.
-use std::sync::Mutex;
+use std::sync::{Mutex, atomic::Ordering};
 
-use tauri::{Manager, WebviewWindow};
+use tauri::{Manager, Webview};
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
 use windows::{
     Win32::System::Com::CoTaskMemFree,
@@ -95,6 +95,8 @@ unsafe fn block_requests(
                 _ => "other",
             };
             if blocker::should_block(&state.engine.read().unwrap(), &url, &source, kind, &method) {
+                state.blocked_page.fetch_add(1, Ordering::Relaxed);
+                state.blocked_total.fetch_add(1, Ordering::Relaxed);
                 let response = env.CreateWebResourceResponse(
                     None,
                     403,
@@ -110,11 +112,58 @@ unsafe fn block_requests(
     unsafe { core.add_WebResourceRequested(&handler, &mut token) }
 }
 
-pub fn attach(window: &WebviewWindow, script: String) -> tauri::Result<()> {
-    let app = window.app_handle().clone();
-    window.with_webview(move |webview| unsafe {
+/// Copies the address and back/forward availability into the shared state.
+unsafe fn sync_nav(core: &ICoreWebView2, app: &tauri::AppHandle) {
+    let state = app.state::<AppState>();
+    let url = unsafe { take_string(|p| core.Source(p)) };
+    let (mut back, mut forward) = (windows::core::BOOL::default(), windows::core::BOOL::default());
+    unsafe {
+        let _ = core.CanGoBack(&mut back);
+        let _ = core.CanGoForward(&mut forward);
+    }
+    let mut nav = state.nav.lock().unwrap();
+    nav.url = url;
+    nav.can_back = back.as_bool();
+    nav.can_forward = forward.as_bool();
+}
+
+/// Keeps the toolbar's address and buttons current, and resets the per-page blocked count.
+unsafe fn track_navigation(core: &ICoreWebView2, app: tauri::AppHandle) -> windows::core::Result<()> {
+    let mut token = 0;
+    unsafe {
+        let a = app.clone();
+        let handler = SourceChangedEventHandler::create(Box::new(move |sender, _| {
+            if let Some(core) = sender {
+                sync_nav(&core, &a);
+            }
+            Ok(())
+        }));
+        core.add_SourceChanged(&handler, &mut token)?;
+
+        let a = app.clone();
+        let handler = HistoryChangedEventHandler::create(Box::new(move |sender, _| {
+            if let Some(core) = sender {
+                sync_nav(&core, &a);
+            }
+            Ok(())
+        }));
+        core.add_HistoryChanged(&handler, &mut token)?;
+
+        let handler = NavigationStartingEventHandler::create(Box::new(move |_, _| {
+            app.state::<AppState>().blocked_page.store(0, Ordering::Relaxed);
+            Ok(())
+        }));
+        core.add_NavigationStarting(&handler, &mut token)?;
+    }
+    Ok(())
+}
+
+pub fn attach(webview: &Webview, script: String) -> tauri::Result<()> {
+    let app = webview.app_handle().clone();
+    webview.with_webview(move |webview| unsafe {
         let result = webview.controller().CoreWebView2().and_then(|core| {
-            block_requests(&core, webview.environment(), app)?;
+            block_requests(&core, webview.environment(), app.clone())?;
+            track_navigation(&core, app)?;
             set_script(core, script, true)
         });
         if let Err(e) = result {
@@ -123,8 +172,40 @@ pub fn attach(window: &WebviewWindow, script: String) -> tauri::Result<()> {
     })
 }
 
-pub fn update_script(window: &WebviewWindow, script: String) -> tauri::Result<()> {
-    window.with_webview(move |webview| unsafe {
+pub fn go_back(webview: &Webview) -> tauri::Result<()> {
+    webview.with_webview(|w| unsafe {
+        if let Ok(core) = w.controller().CoreWebView2() {
+            let _ = core.GoBack();
+        }
+    })
+}
+
+pub fn go_forward(webview: &Webview) -> tauri::Result<()> {
+    webview.with_webview(|w| unsafe {
+        if let Ok(core) = w.controller().CoreWebView2() {
+            let _ = core.GoForward();
+        }
+    })
+}
+
+pub fn reload(webview: &Webview) -> tauri::Result<()> {
+    webview.with_webview(|w| unsafe {
+        if let Ok(core) = w.controller().CoreWebView2() {
+            let _ = core.Reload();
+        }
+    })
+}
+
+pub fn navigate(webview: &Webview, url: String) -> tauri::Result<()> {
+    webview.with_webview(move |w| unsafe {
+        if let Ok(core) = w.controller().CoreWebView2() {
+            let _ = core.Navigate(&HSTRING::from(url));
+        }
+    })
+}
+
+pub fn update_script(webview: &Webview, script: String) -> tauri::Result<()> {
+    webview.with_webview(move |webview| unsafe {
         let result = webview
             .controller()
             .CoreWebView2()

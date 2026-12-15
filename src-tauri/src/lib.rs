@@ -3,19 +3,51 @@ mod settings;
 #[cfg(windows)]
 mod webview;
 
-use std::{path::PathBuf, sync::RwLock};
+use std::{
+    path::PathBuf,
+    sync::{
+        Mutex, RwLock,
+        atomic::{AtomicU32, Ordering},
+    },
+};
 
 use adblock::Engine;
+use serde::Serialize;
 use settings::Settings;
 use tauri::{
-    AppHandle, Manager, State, WebviewUrl, WebviewWindowBuilder,
-    menu::{Menu, MenuItem},
+    AppHandle, Manager, PhysicalPosition, PhysicalSize, Position, Rect, Size, State, Url, Webview,
+    WebviewUrl, WebviewWindowBuilder, Window, WindowEvent,
+    webview::WebviewBuilder,
+    window::WindowBuilder,
 };
+
+/// Height of the toolbar strip above YouTube, in logical pixels.
+const TOOLBAR_HEIGHT: f64 = 44.0;
+const HOME: &str = "https://www.youtube.com/";
+
+#[derive(Default)]
+struct Nav {
+    url: String,
+    can_back: bool,
+    can_forward: bool,
+}
 
 struct AppState {
     dir: PathBuf,
     settings: RwLock<Settings>,
     engine: RwLock<Engine>,
+    nav: Mutex<Nav>,
+    blocked_page: AtomicU32,
+    blocked_total: AtomicU32,
+}
+
+#[derive(Serialize)]
+struct NavInfo {
+    url: String,
+    can_back: bool,
+    can_forward: bool,
+    blocked_page: u32,
+    blocked_total: u32,
 }
 
 #[tauri::command]
@@ -24,6 +56,7 @@ fn get_settings(state: State<AppState>) -> Settings {
 }
 
 /// Saves settings, rebuilds the engine (re-downloading lists if `refresh`) and reloads YouTube.
+/// Returns warnings, such as filter lists that could not be downloaded.
 #[tauri::command(async)]
 fn apply_settings(app: AppHandle, settings: Settings, refresh: bool) -> Result<Vec<String>, String> {
     let state = app.state::<AppState>();
@@ -34,65 +67,195 @@ fn apply_settings(app: AppHandle, settings: Settings, refresh: bool) -> Result<V
     *state.settings.write().unwrap() = settings;
 
     #[cfg(windows)]
-    if let Some(window) = app.get_webview_window("main") {
-        webview::update_script(&window, script).map_err(|e| e.to_string())?;
+    if let Some(view) = app.get_webview("youtube") {
+        webview::update_script(&view, script).map_err(|e| e.to_string())?;
     }
     #[cfg(not(windows))]
     let _ = script;
     Ok(warnings)
 }
 
-fn open_settings(app: &AppHandle) -> tauri::Result<()> {
-    if let Some(window) = app.get_webview_window("settings") {
-        return window.set_focus();
+/// Called by the toolbar a few times a second.
+#[tauri::command]
+fn nav_state(state: State<AppState>) -> NavInfo {
+    let page = state.blocked_page.load(Ordering::Relaxed);
+    let total = state.blocked_total.load(Ordering::Relaxed);
+    let nav = state.nav.lock().unwrap();
+    NavInfo {
+        url: nav.url.clone(),
+        can_back: nav.can_back,
+        can_forward: nav.can_forward,
+        blocked_page: page,
+        blocked_total: total,
     }
-    WebviewWindowBuilder::new(app, "settings", WebviewUrl::App("index.html".into()))
+}
+
+fn youtube(app: &AppHandle) -> Result<Webview, String> {
+    app.get_webview("youtube").ok_or_else(|| "the YouTube view is not open".to_string())
+}
+
+#[tauri::command]
+fn nav_back(app: AppHandle) -> Result<(), String> {
+    let view = youtube(&app)?;
+    #[cfg(windows)]
+    return webview::go_back(&view).map_err(|e| e.to_string());
+    #[cfg(not(windows))]
+    view.eval("history.back()").map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn nav_forward(app: AppHandle) -> Result<(), String> {
+    let view = youtube(&app)?;
+    #[cfg(windows)]
+    return webview::go_forward(&view).map_err(|e| e.to_string());
+    #[cfg(not(windows))]
+    view.eval("history.forward()").map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn nav_reload(app: AppHandle) -> Result<(), String> {
+    let view = youtube(&app)?;
+    #[cfg(windows)]
+    return webview::reload(&view).map_err(|e| e.to_string());
+    #[cfg(not(windows))]
+    view.eval("location.reload()").map_err(|e| e.to_string())
+}
+
+/// Turns what was typed into a YouTube address: YouTube links are opened as they are,
+/// youtu.be links are expanded, and anything else becomes a YouTube search.
+fn resolve_input(input: &str) -> String {
+    let text = input.trim();
+    let candidate = if text.contains("://") {
+        text.to_string()
+    } else if !text.contains(' ') && text.contains('.') {
+        format!("https://{text}")
+    } else {
+        String::new()
+    };
+    if let Ok(url) = Url::parse(&candidate)
+        && matches!(url.scheme(), "http" | "https")
+        && let Some(host) = url.host_str()
+    {
+        let host = host.trim_start_matches("www.");
+        if host == "youtube.com" || host.ends_with(".youtube.com") {
+            let mut url = url.clone();
+            let _ = url.set_scheme("https");
+            return url.to_string();
+        }
+        if host == "youtu.be" {
+            let id = url.path().trim_matches('/');
+            if !id.is_empty() {
+                return format!("https://www.youtube.com/watch?v={id}");
+            }
+        }
+    }
+    Url::parse_with_params("https://www.youtube.com/results", [("search_query", text)])
+        .map(|u| u.to_string())
+        .unwrap_or_else(|_| HOME.to_string())
+}
+
+#[tauri::command]
+fn nav_go(app: AppHandle, input: String) -> Result<(), String> {
+    let view = youtube(&app)?;
+    let url = resolve_input(&input);
+    #[cfg(windows)]
+    return webview::navigate(&view, url).map_err(|e| e.to_string());
+    #[cfg(not(windows))]
+    view.navigate(url.parse().map_err(|e: url::ParseError| e.to_string())?)
+        .map_err(|e| e.to_string())
+}
+
+/// Opens the settings window, or focuses it if it is already open.
+/// Async so the window is created off the main thread, which would deadlock on Windows.
+#[tauri::command(async)]
+fn open_settings(app: AppHandle) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window("settings") {
+        return window.set_focus().map_err(|e| e.to_string());
+    }
+    WebviewWindowBuilder::new(&app, "settings", WebviewUrl::App("index.html".into()))
         .title("Settings")
         .inner_size(520.0, 520.0)
-        .build()?;
-    Ok(())
+        .build()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+/// Places the toolbar across the top of the window and YouTube below it.
+fn layout(window: &Window, toolbar: &Webview, youtube: &Webview) {
+    let (Ok(size), Ok(scale)) = (window.inner_size(), window.scale_factor()) else {
+        return;
+    };
+    let bar = ((TOOLBAR_HEIGHT * scale).round() as u32).min(size.height);
+    let _ = toolbar.set_bounds(Rect {
+        position: Position::Physical(PhysicalPosition::new(0, 0)),
+        size: Size::Physical(PhysicalSize::new(size.width, bar)),
+    });
+    let _ = youtube.set_bounds(Rect {
+        position: Position::Physical(PhysicalPosition::new(0, bar as i32)),
+        size: Size::Physical(PhysicalSize::new(size.width, size.height - bar)),
+    });
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![get_settings, apply_settings])
+        .invoke_handler(tauri::generate_handler![
+            get_settings,
+            apply_settings,
+            nav_state,
+            nav_back,
+            nav_forward,
+            nav_reload,
+            nav_go,
+            open_settings
+        ])
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             let settings = Settings::load(&dir);
             let (engine, warnings) = blocker::build_engine(&dir, &settings, false);
             let script = blocker::page_script(&engine, &settings, &warnings);
+
             app.manage(AppState {
                 dir,
                 settings: RwLock::new(settings),
                 engine: RwLock::new(engine),
+                nav: Mutex::new(Nav::default()),
+                blocked_page: AtomicU32::new(0),
+                blocked_total: AtomicU32::new(0),
             });
 
-            let item = MenuItem::with_id(app, "settings", "Settings", true, Some("CmdOrCtrl+,"))?;
-            // Windows: start blank so the blocker is in place before YouTube loads.
-            let url = if cfg!(windows) { "about:blank" } else { "https://www.youtube.com/" };
-            let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url.parse()?))
+            let window = WindowBuilder::new(app, "main")
                 .title("you-block")
                 .inner_size(1200.0, 800.0)
-                .menu(Menu::with_items(app, &[&item])?)
-                .on_menu_event(|window, event| {
-                    if event.id() == "settings" {
-                        let app = window.app_handle().clone();
-                        // Creating a window inside an event handler deadlocks on Windows.
-                        std::thread::spawn(move || {
-                            if let Err(e) = open_settings(&app) {
-                                eprintln!("failed to open settings: {e}");
-                            }
-                        });
-                    }
-                })
                 .build()?;
 
+            let size = window.inner_size()?;
+            let bar = (TOOLBAR_HEIGHT * window.scale_factor()?).round() as u32;
+            let toolbar = window.add_child(
+                WebviewBuilder::new("toolbar", WebviewUrl::App("toolbar.html".into())),
+                PhysicalPosition::new(0, 0),
+                PhysicalSize::new(size.width, bar),
+            )?;
+            // Windows: start blank so the blocker is in place before YouTube loads.
+            let url = if cfg!(windows) { "about:blank" } else { HOME };
+            let youtube = window.add_child(
+                WebviewBuilder::new("youtube", WebviewUrl::External(url.parse()?)),
+                PhysicalPosition::new(0, bar as i32),
+                PhysicalSize::new(size.width, size.height.saturating_sub(bar)),
+            )?;
+
+            let (w, t, y) = (window.clone(), toolbar, youtube.clone());
+            window.on_window_event(move |event| {
+                if let WindowEvent::Resized(_) = event {
+                    layout(&w, &t, &y);
+                }
+            });
+
             #[cfg(windows)]
-            webview::attach(&window, script)?;
+            webview::attach(&youtube, script)?;
             #[cfg(not(windows))]
-            let _ = (window, script);
+            let _ = (youtube, script);
             Ok(())
         })
         .run(tauri::generate_context!())

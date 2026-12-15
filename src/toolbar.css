@@ -1,0 +1,79 @@
+:root {
+  color-scheme: dark;
+  font: 14px/1.4 system-ui, sans-serif;
+}
+body {
+  margin: 0;
+  height: 100vh;
+  box-sizing: border-box;
+  padding: 0 10px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: #0f0f0f;
+  color: #f1f1f1;
+  border-bottom: 1px solid #272727;
+  overflow: hidden;
+  user-select: none;
+}
+button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+button:hover:not(:disabled) {
+  background: #272727;
+}
+button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#go {
+  flex: 1;
+  min-width: 0;
+  margin: 0 6px;
+}
+#url {
+  width: 100%;
+  box-sizing: border-box;
+  height: 30px;
+  padding: 0 14px;
+  border: 1px solid #303030;
+  border-radius: 15px;
+  background: #121212;
+  color: inherit;
+  font: inherit;
+  user-select: text;
+}
+#url:focus {
+  outline: none;
+  border-color: #3ea6ff;
+}
+#shield {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px;
+  color: #3ea6ff;
+  font-variant-numeric: tabular-nums;
+}
+#shield svg {
+  width: 18px;
+  height: 18px;
+}
