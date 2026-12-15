@@ -41,7 +41,12 @@ const SHORTS_SELECTORS: &[&str] = &[
 
 /// Returns the cached file, downloading it if missing, old, or `refresh` is set.
 /// A failed download falls back to the cache.
-fn fetch(dir: &Path, (name, url): (&str, &str), refresh: bool) -> Option<String> {
+fn fetch(
+    dir: &Path,
+    (name, url): (&str, &str),
+    refresh: bool,
+    warnings: &mut Vec<String>,
+) -> Option<String> {
     let path = dir.join(name);
     let cached = fs::read_to_string(&path).ok();
     let stale = fs::metadata(&path)
@@ -60,12 +65,19 @@ fn fetch(dir: &Path, (name, url): (&str, &str), refresh: bool) -> Option<String>
         }
         Err(e) => {
             eprintln!("failed to download {url}: {e}");
+            warnings.push(if cached.is_some() {
+                format!("Could not download {name}; using the saved copy.")
+            } else {
+                format!("Could not download {name}; it is not applied.")
+            });
             cached
         }
     }
 }
 
-pub fn build_engine(dir: &Path, settings: &Settings, refresh: bool) -> Engine {
+/// Builds the engine; the second value lists problems worth telling the user about.
+pub fn build_engine(dir: &Path, settings: &Settings, refresh: bool) -> (Engine, Vec<String>) {
+    let mut warnings = Vec::new();
     let mut set = FilterSet::new(false);
     // Lets uBO's `trusted-*` scriptlets run; only for the lists above, not custom filters.
     let trusted = ParseOptions {
@@ -73,20 +85,23 @@ pub fn build_engine(dir: &Path, settings: &Settings, refresh: bool) -> Engine {
         ..Default::default()
     };
     for list in LISTS {
-        if let Some(text) = fetch(dir, *list, refresh) {
+        if let Some(text) = fetch(dir, *list, refresh, &mut warnings) {
             set.add_filter_list(text, trusted);
         }
     }
     set.add_filter_list(settings.custom_filters.clone(), ParseOptions::default());
 
     let mut engine = Engine::new_with_filter_set(set);
-    if let Some(json) = fetch(dir, RESOURCES, refresh) {
+    if let Some(json) = fetch(dir, RESOURCES, refresh, &mut warnings) {
         match serde_json::from_str::<Vec<Resource>>(&json) {
             Ok(resources) => engine.use_resources(resources),
-            Err(e) => eprintln!("invalid resources.json: {e}"),
+            Err(e) => {
+                eprintln!("invalid resources.json: {e}");
+                warnings.push("The scriptlet resources file is invalid; some ad scripts are not blocked.".into());
+            }
         }
     }
-    engine
+    (engine, warnings)
 }
 
 pub fn should_block(engine: &Engine, url: &str, source: &str, kind: &str, method: &str) -> bool {
@@ -97,7 +112,7 @@ pub fn should_block(engine: &Engine, url: &str, source: &str, kind: &str, method
 }
 
 /// The script run at the start of every document in the YouTube window.
-pub fn page_script(engine: &Engine, settings: &Settings) -> String {
+pub fn page_script(engine: &Engine, settings: &Settings, warnings: &[String]) -> String {
     let mut css = String::new();
     let mut scripts = String::new();
     if settings.adblock {
@@ -114,7 +129,12 @@ pub fn page_script(engine: &Engine, settings: &Settings) -> String {
             css.push_str(&format!("{selector}{{display:none!important}}\n"));
         }
     }
-    let mut fallback = String::new();
+    let mut fallback = String::from(include_str!("toast.js"));
+    fallback.push('\n');
+    for warning in warnings {
+        let message = serde_json::to_string(warning).unwrap_or_default();
+        fallback.push_str(&format!("toast({message}, 'error', 8000);\n"));
+    }
     if settings.adblock {
         fallback.push_str(include_str!("youtube.js"));
     }

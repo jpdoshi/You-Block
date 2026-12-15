@@ -25,11 +25,11 @@ fn get_settings(state: State<AppState>) -> Settings {
 
 /// Saves settings, rebuilds the engine (re-downloading lists if `refresh`) and reloads YouTube.
 #[tauri::command(async)]
-fn apply_settings(app: AppHandle, settings: Settings, refresh: bool) -> Result<(), String> {
+fn apply_settings(app: AppHandle, settings: Settings, refresh: bool) -> Result<Vec<String>, String> {
     let state = app.state::<AppState>();
     settings.save(&state.dir)?;
-    let engine = blocker::build_engine(&state.dir, &settings, refresh);
-    let script = blocker::page_script(&engine, &settings);
+    let (engine, warnings) = blocker::build_engine(&state.dir, &settings, refresh);
+    let script = blocker::page_script(&engine, &settings, &warnings);
     *state.engine.write().unwrap() = engine;
     *state.settings.write().unwrap() = settings;
 
@@ -39,7 +39,7 @@ fn apply_settings(app: AppHandle, settings: Settings, refresh: bool) -> Result<(
     }
     #[cfg(not(windows))]
     let _ = script;
-    Ok(())
+    Ok(warnings)
 }
 
 fn open_settings(app: &AppHandle) -> tauri::Result<()> {
@@ -61,8 +61,8 @@ pub fn run() {
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             let settings = Settings::load(&dir);
-            let engine = blocker::build_engine(&dir, &settings, false);
-            let script = blocker::page_script(&engine, &settings);
+            let (engine, warnings) = blocker::build_engine(&dir, &settings, false);
+            let script = blocker::page_script(&engine, &settings, &warnings);
             app.manage(AppState {
                 dir,
                 settings: RwLock::new(settings),

@@ -16,6 +16,7 @@
 
   const branding = new Map(); // videoId -> { title, thumb } | null
   const pending = new Set();
+  let lastError = 0;
 
   const sha256 = async (text) => {
     const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
@@ -44,11 +45,18 @@
       if (res.ok) {
         const all = await res.json();
         for (const [vid, data] of Object.entries(all)) branding.set(vid, parse(vid, data));
+      } else if (res.status !== 404) {
+        throw new Error(`HTTP ${res.status}`);
       }
       if (!branding.has(id)) branding.set(id, null);
     } catch (e) {
       console.warn("DeArrow: could not load branding", e);
       branding.set(id, null);
+      // Once per minute at most, so a whole page of failures shows one toast.
+      if (Date.now() - lastError > 60000) {
+        lastError = Date.now();
+        toast("DeArrow is unavailable right now; original titles and thumbnails are shown.", "error");
+      }
     } finally {
       pending.delete(id);
       schedule();

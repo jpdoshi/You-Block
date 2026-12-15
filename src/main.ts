@@ -9,7 +9,16 @@ const hideShorts = $<HTMLInputElement>("hide_shorts");
 const sponsorblock = $<HTMLInputElement>("sponsorblock");
 const dearrow = $<HTMLInputElement>("dearrow");
 const filters = $<HTMLTextAreaElement>("custom_filters");
-const status = $("status");
+const toasts = $("toasts");
+
+function toast(message: string, type: "info" | "error" | "warning" = "info") {
+  const el = document.createElement("div");
+  el.className = `toast ${type}`;
+  el.setAttribute("role", type === "info" ? "status" : "alert");
+  el.textContent = message;
+  toasts.append(el);
+  setTimeout(() => el.remove(), type === "info" ? 3500 : 7000);
+}
 
 async function apply(refresh: boolean) {
   const settings: Settings = {
@@ -21,12 +30,13 @@ async function apply(refresh: boolean) {
   };
   const buttons = form.querySelectorAll("button");
   buttons.forEach((b) => (b.disabled = true));
-  status.textContent = refresh ? "Updating lists…" : "Saving…";
+  if (refresh) toast("Updating filter lists…");
   try {
-    await invoke("apply_settings", { settings, refresh });
-    status.textContent = "Done. YouTube was reloaded.";
+    const warnings = await invoke<string[]>("apply_settings", { settings, refresh });
+    warnings.forEach((w) => toast(w, "warning"));
+    toast(refresh ? "Filter lists updated. YouTube was reloaded." : "Settings saved. YouTube was reloaded.");
   } catch (e) {
-    status.textContent = `Failed: ${e}`;
+    toast(`Could not apply settings: ${e}`, "error");
   } finally {
     buttons.forEach((b) => (b.disabled = false));
   }
