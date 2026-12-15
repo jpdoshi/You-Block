@@ -19,6 +19,26 @@ const RESOURCES: (&str, &str) = (
     "https://raw.githubusercontent.com/brave/adblock-resources/master/dist/resources.json",
 );
 
+/// Covers both the old (`ytd-reel-shelf-renderer`) and the newer view-model markup,
+/// on home, search, watch-page sidebar, channel pages and the nav menus.
+const SHORTS_SELECTORS: &[&str] = &[
+    "ytd-reel-shelf-renderer",
+    "ytd-rich-shelf-renderer[is-shorts]",
+    "ytd-rich-section-renderer:has(ytd-reel-shelf-renderer)",
+    "ytd-rich-section-renderer:has(a[href^=\"/shorts/\"])",
+    "ytd-item-section-renderer:has(grid-shelf-view-model a[href^=\"/shorts/\"])",
+    "grid-shelf-view-model:has(a[href^=\"/shorts/\"])",
+    "ytm-shorts-lockup-view-model",
+    "ytm-shorts-lockup-view-model-v2",
+    "ytd-video-renderer:has(a[href^=\"/shorts/\"])",
+    "ytd-grid-video-renderer:has(a[href^=\"/shorts/\"])",
+    "ytd-compact-video-renderer:has(a[href^=\"/shorts/\"])",
+    "yt-lockup-view-model:has(a[href^=\"/shorts/\"])",
+    "ytd-guide-entry-renderer:has(a[title=\"Shorts\"])",
+    "ytd-mini-guide-entry-renderer[aria-label=\"Shorts\"]",
+    "yt-tab-shape[tab-title=\"Shorts\"]",
+];
+
 /// Returns the cached file, downloading it if missing, old, or `refresh` is set.
 /// A failed download falls back to the cache.
 fn fetch(dir: &Path, (name, url): (&str, &str), refresh: bool) -> Option<String> {
@@ -89,7 +109,10 @@ pub fn page_script(engine: &Engine, settings: &Settings) -> String {
         scripts = res.injected_script;
     }
     if settings.hide_shorts {
-        css.push_str("ytd-reel-shelf-renderer,ytd-rich-shelf-renderer[is-shorts],ytd-guide-entry-renderer:has(a[title=\"Shorts\"]),ytd-mini-guide-entry-renderer[aria-label=\"Shorts\"]{display:none!important}\n");
+        // One rule per selector, so one unsupported selector can't void the rest.
+        for selector in SHORTS_SELECTORS {
+            css.push_str(&format!("{selector}{{display:none!important}}\n"));
+        }
     }
     let fallback = if settings.adblock { include_str!("youtube.js") } else { "" };
     format!(
