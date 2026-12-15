@@ -138,6 +138,10 @@ pub fn page_script(engine: &Engine, settings: &Settings, warnings: &[String]) ->
     if settings.adblock {
         fallback.push_str(include_str!("youtube.js"));
     }
+    if settings.return_dislike {
+        fallback.push('\n');
+        fallback.push_str(include_str!("ryd.js"));
+    }
     if settings.dearrow {
         fallback.push_str("\n");
         fallback.push_str(include_str!("dearrow.js"));

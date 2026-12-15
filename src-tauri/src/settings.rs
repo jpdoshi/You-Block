@@ -8,6 +8,7 @@ pub struct Settings {
     pub hide_shorts: bool,
     pub sponsorblock: bool,
     pub dearrow: bool,
+    pub return_dislike: bool,
     pub custom_filters: String,
 }
 
@@ -18,6 +19,7 @@ impl Default for Settings {
             hide_shorts: false,
             sponsorblock: true,
             dearrow: true,
+            return_dislike: false,
             custom_filters: String::new(),
         }
     }

@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 
-type Settings = { adblock: boolean; hide_shorts: boolean; sponsorblock: boolean; dearrow: boolean; custom_filters: string };
+type Settings = { adblock: boolean; hide_shorts: boolean; sponsorblock: boolean; dearrow: boolean; return_dislike: boolean; custom_filters: string };
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const form = $<HTMLFormElement>("settings");
@@ -8,6 +8,7 @@ const adblock = $<HTMLInputElement>("adblock");
 const hideShorts = $<HTMLInputElement>("hide_shorts");
 const sponsorblock = $<HTMLInputElement>("sponsorblock");
 const dearrow = $<HTMLInputElement>("dearrow");
+const returnDislike = $<HTMLInputElement>("return_dislike");
 const filters = $<HTMLTextAreaElement>("custom_filters");
 const toasts = $("toasts");
 
@@ -26,6 +27,7 @@ async function apply(refresh: boolean) {
     hide_shorts: hideShorts.checked,
     sponsorblock: sponsorblock.checked,
     dearrow: dearrow.checked,
+    return_dislike: returnDislike.checked,
     custom_filters: filters.value,
   };
   const buttons = form.querySelectorAll("button");
@@ -53,5 +55,6 @@ invoke<Settings>("get_settings").then((settings) => {
   hideShorts.checked = settings.hide_shorts;
   sponsorblock.checked = settings.sponsorblock;
   dearrow.checked = settings.dearrow;
+  returnDislike.checked = settings.return_dislike;
   filters.value = settings.custom_filters;
 });
