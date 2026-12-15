@@ -1,22 +1,24 @@
 //! WebKitGTK hooks: request blocking via WebKitWebExtension, document-start script injection,
 //! and navigation tracking.
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     fs,
     io::{Read, Write},
     os::unix::net::{UnixListener, UnixStream},
     path::{Path, PathBuf},
+    rc::Rc,
     sync::{OnceLock, atomic::Ordering},
     thread,
 };
 
+use gtk::prelude::{Cast, FixedExt, WidgetExt};
 use tauri::{AppHandle, Manager, Webview};
 use webkit2gtk::{
     LoadEvent, UserContentInjectedFrames, UserContentManagerExt, UserScript,
     UserScriptInjectionTime, WebViewExt,
 };
 
-use crate::{AppState, HOME, blocker};
+use crate::{AppState, HOME, TOOLBAR_HEIGHT, blocker};
 
 const EXT_BYTES: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/libyoublock_ext.so"));
 
@@ -286,6 +288,119 @@ pub fn attach(webview: &Webview, script: String) -> tauri::Result<()> {
         let wv = webview.inner();
         track_navigation(&wv, app);
         set_script(&wv, script, true);
+    })
+}
+
+fn apply_layout(
+    fixed: &gtk::Fixed,
+    toolbar: &webkit2gtk::WebView,
+    youtube: &webkit2gtk::WebView,
+    width: i32,
+    height: i32,
+    fullscreen: bool,
+) {
+    if width <= 1 || height <= 1 {
+        return;
+    }
+    if fullscreen {
+        toolbar.hide();
+        youtube.set_size_request(width, height);
+        fixed.move_(youtube, 0, 0);
+        youtube.size_allocate(&gtk::Allocation::new(0, 0, width, height));
+        return;
+    }
+    toolbar.show();
+    let bar = (TOOLBAR_HEIGHT.round() as i32).min(height);
+    let body = (height - bar).max(0);
+    toolbar.set_size_request(width, bar);
+    fixed.move_(toolbar, 0, 0);
+    youtube.set_size_request(width, body);
+    fixed.move_(youtube, 0, bar);
+    // `gtk::Fixed::move_` and `set_size_request` queue a resize that GTK drops if called inside
+    // `size_allocate`. Allocate both webviews directly so the new bounds take effect immediately.
+    toolbar.size_allocate(&gtk::Allocation::new(0, 0, width, bar));
+    youtube.size_allocate(&gtk::Allocation::new(0, bar, width, body));
+}
+
+/// Sizes `toolbar` and `youtube` using the GTK container's allocated room rather than
+/// `window.inner_size()`, which on Wayland includes client-side window decorations.
+pub fn bind_layout(toolbar: &Webview, youtube: &Webview) -> tauri::Result<()> {
+    use gtk::glib::object::ObjectExt;
+
+    thread_local! {
+        static TOOLBAR_VIEW: RefCell<Option<webkit2gtk::WebView>> = const { RefCell::new(None) };
+    }
+
+    toolbar.with_webview(|t| {
+        TOOLBAR_VIEW.with(|slot| *slot.borrow_mut() = Some(t.inner()));
+    })?;
+    youtube.with_webview(|y| {
+        let Some(t_view) = TOOLBAR_VIEW.with(|slot| slot.borrow_mut().take()) else {
+            return;
+        };
+        let y_view = y.inner();
+        let Some(fixed) = t_view.parent().and_then(|p| p.downcast::<gtk::Fixed>().ok()) else {
+            return;
+        };
+        let fullscreen = Rc::new(Cell::new(false));
+        let alloc = fixed.allocation();
+        let last = Cell::new((0, 0));
+        if alloc.width() > 1 && alloc.height() > 1 {
+            last.set((alloc.width(), alloc.height()));
+            apply_layout(&fixed, &t_view, &y_view, alloc.width(), alloc.height(), false);
+        }
+
+        {
+            let (f, t, y, fs) = (
+                fixed.clone(),
+                t_view.clone(),
+                y_view.clone(),
+                fullscreen.clone(),
+            );
+            y_view.connect_enter_fullscreen(move |_| {
+                fs.set(true);
+                let a = f.allocation();
+                apply_layout(&f, &t, &y, a.width(), a.height(), true);
+                false
+            });
+        }
+        {
+            let (f, t, y, fs) = (
+                fixed.clone(),
+                t_view.clone(),
+                y_view.clone(),
+                fullscreen.clone(),
+            );
+            y_view.connect_leave_fullscreen(move |_| {
+                fs.set(false);
+                let a = f.allocation();
+                apply_layout(&f, &t, &y, a.width(), a.height(), false);
+                false
+            });
+        }
+
+        fixed.connect_size_allocate(move |fixed, alloc| {
+            let size = (alloc.width(), alloc.height());
+            if size.0 <= 1 || size.1 <= 1 {
+                return;
+            }
+            if last.get() != size {
+                last.set(size);
+                let (f, t, y, fs) = (
+                    fixed.downgrade(),
+                    t_view.downgrade(),
+                    y_view.downgrade(),
+                    fullscreen.clone(),
+                );
+                gtk::glib::idle_add_local_once(move || {
+                    if let (Some(f), Some(t), Some(y)) = (f.upgrade(), t.upgrade(), y.upgrade()) {
+                        let a = f.allocation();
+                        apply_layout(&f, &t, &y, a.width(), a.height(), fs.get());
+                    }
+                });
+            }
+            apply_layout(fixed, &t_view, &y_view, size.0, size.1, fullscreen.get());
+        });
     })
 }
 

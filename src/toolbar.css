@@ -1,6 +1,24 @@
 :root {
-  color-scheme: dark;
+  color-scheme: light dark;
   font: 14px/1.4 system-ui, sans-serif;
+  --bg: #ffffff;
+  --fg: #0f0f0f;
+  --border: #e5e5e5;
+  --hover: #f2f2f2;
+  --input-bg: #f8f8f8;
+  --input-border: #cccccc;
+  --accent: #065fd4;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0f0f0f;
+    --fg: #f1f1f1;
+    --border: #272727;
+    --hover: #272727;
+    --input-bg: #121212;
+    --input-border: #303030;
+    --accent: #3ea6ff;
+  }
 }
 body {
   margin: 0;
@@ -10,9 +28,9 @@ body {
   display: flex;
   align-items: center;
   gap: 4px;
-  background: #0f0f0f;
-  color: #f1f1f1;
-  border-bottom: 1px solid #272727;
+  background: var(--bg);
+  color: var(--fg);
+  border-bottom: 1px solid var(--border);
   overflow: hidden;
   user-select: none;
 }
@@ -29,7 +47,7 @@ button {
   cursor: pointer;
 }
 button:hover:not(:disabled) {
-  background: #272727;
+  background: var(--hover);
 }
 button:disabled {
   opacity: 0.35;
@@ -54,23 +72,23 @@ svg {
   box-sizing: border-box;
   height: 30px;
   padding: 0 14px;
-  border: 1px solid #303030;
+  border: 1px solid var(--input-border);
   border-radius: 15px;
-  background: #121212;
+  background: var(--input-bg);
   color: inherit;
   font: inherit;
   user-select: text;
 }
 #url:focus {
   outline: none;
-  border-color: #3ea6ff;
+  border-color: var(--accent);
 }
 #shield {
   display: flex;
   align-items: center;
   gap: 4px;
   padding: 0 8px;
-  color: #3ea6ff;
+  color: var(--accent);
   font-variant-numeric: tabular-nums;
 }
 #shield svg {

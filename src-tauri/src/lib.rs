@@ -18,11 +18,13 @@ use adblock::Engine;
 use serde::Serialize;
 use settings::Settings;
 use tauri::{
-    AppHandle, Manager, PhysicalPosition, PhysicalSize, Position, Rect, Size, State, Url, Webview,
-    WebviewUrl, WebviewWindowBuilder, Window, WindowEvent,
+    AppHandle, Manager, PhysicalPosition, PhysicalSize, State, Url, Webview,
+    WebviewUrl, WebviewWindowBuilder,
     webview::WebviewBuilder,
     window::WindowBuilder,
 };
+#[cfg(not(target_os = "linux"))]
+use tauri::{Position, Rect, Size, Window, WindowEvent};
 
 /// Height of the toolbar strip above YouTube, in logical pixels.
 const TOOLBAR_HEIGHT: f64 = 44.0;
@@ -184,6 +186,7 @@ fn open_settings(app: AppHandle) -> Result<(), String> {
 }
 
 /// Places the toolbar across the top of the window and YouTube below it.
+#[cfg(not(target_os = "linux"))]
 fn layout(window: &Window, toolbar: &Webview, youtube: &Webview) {
     let (Ok(size), Ok(scale)) = (window.inner_size(), window.scale_factor()) else {
         return;
@@ -234,12 +237,17 @@ pub fn run() {
                 .inner_size(1200.0, 800.0)
                 .build()?;
 
-            let size = window.inner_size()?;
-            let bar = (TOOLBAR_HEIGHT * window.scale_factor()?).round() as u32;
+            let (init_size, init_bar) = if cfg!(target_os = "linux") {
+                (PhysicalSize::new(1, 1), 1)
+            } else {
+                let size = window.inner_size()?;
+                let bar = (TOOLBAR_HEIGHT * window.scale_factor()?).round() as u32;
+                (size, bar)
+            };
             let toolbar = window.add_child(
                 WebviewBuilder::new("toolbar", WebviewUrl::App("toolbar.html".into())),
                 PhysicalPosition::new(0, 0),
-                PhysicalSize::new(size.width, bar),
+                PhysicalSize::new(init_size.width, init_bar),
             )?;
             // Start blank on platforms with native hooks so the blocker is in place before YouTube loads.
             let url = if cfg!(any(windows, target_os = "linux")) {
@@ -258,16 +266,21 @@ pub fn run() {
             }
             let youtube = window.add_child(
                 youtube_builder,
-                PhysicalPosition::new(0, bar as i32),
-                PhysicalSize::new(size.width, size.height.saturating_sub(bar)),
+                PhysicalPosition::new(0, init_bar as i32),
+                PhysicalSize::new(init_size.width, init_size.height.saturating_sub(init_bar)),
             )?;
 
-            let (w, t, y) = (window.clone(), toolbar, youtube.clone());
-            window.on_window_event(move |event| {
-                if let WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } = event {
-                    layout(&w, &t, &y);
-                }
-            });
+            #[cfg(target_os = "linux")]
+            webview::bind_layout(&toolbar, &youtube)?;
+            #[cfg(not(target_os = "linux"))]
+            {
+                let (w, t, y) = (window.clone(), toolbar, youtube.clone());
+                window.on_window_event(move |event| {
+                    if let WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } = event {
+                        layout(&w, &t, &y);
+                    }
+                });
+            }
 
             #[cfg(any(windows, target_os = "linux"))]
             webview::attach(&youtube, script)?;

@@ -4586,6 +4586,7 @@ name = "you-block"
 version = "0.1.0"
 dependencies = [
  "adblock",
+ "gtk",
  "serde",
  "serde_json",
  "tauri",
