@@ -118,6 +118,10 @@ pub fn page_script(engine: &Engine, settings: &Settings) -> String {
     if settings.adblock {
         fallback.push_str(include_str!("youtube.js"));
     }
+    if settings.dearrow {
+        fallback.push_str("\n");
+        fallback.push_str(include_str!("dearrow.js"));
+    }
     if settings.sponsorblock {
         fallback.push_str("\n(() => {\n");
         fallback.push_str(include_str!("sponsorblock.js"));

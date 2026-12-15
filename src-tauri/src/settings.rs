@@ -7,6 +7,7 @@ pub struct Settings {
     pub adblock: bool,
     pub hide_shorts: bool,
     pub sponsorblock: bool,
+    pub dearrow: bool,
     pub custom_filters: String,
 }
 
@@ -16,6 +17,7 @@ impl Default for Settings {
             adblock: true,
             hide_shorts: false,
             sponsorblock: true,
+            dearrow: true,
             custom_filters: String::new(),
         }
     }
