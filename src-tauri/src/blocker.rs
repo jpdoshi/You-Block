@@ -114,7 +114,15 @@ pub fn page_script(engine: &Engine, settings: &Settings) -> String {
             css.push_str(&format!("{selector}{{display:none!important}}\n"));
         }
     }
-    let fallback = if settings.adblock { include_str!("youtube.js") } else { "" };
+    let mut fallback = String::new();
+    if settings.adblock {
+        fallback.push_str(include_str!("youtube.js"));
+    }
+    if settings.sponsorblock {
+        fallback.push_str("\n(() => {\n");
+        fallback.push_str(include_str!("sponsorblock.js"));
+        fallback.push_str("\n})();");
+    }
     format!(
         "(() => {{\nif (!/(^|\\.)youtube\\.com$/.test(location.hostname)) return;\n\
          const style = document.createElement('style');\n\

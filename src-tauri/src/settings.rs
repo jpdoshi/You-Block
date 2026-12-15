@@ -6,6 +6,7 @@ use std::{fs, path::Path};
 pub struct Settings {
     pub adblock: bool,
     pub hide_shorts: bool,
+    pub sponsorblock: bool,
     pub custom_filters: String,
 }
 
@@ -14,6 +15,7 @@ impl Default for Settings {
         Self {
             adblock: true,
             hide_shorts: false,
+            sponsorblock: true,
             custom_filters: String::new(),
         }
     }

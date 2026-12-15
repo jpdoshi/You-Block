@@ -1,18 +1,20 @@
 import { invoke } from "@tauri-apps/api/core";
 
-type Settings = { adblock: boolean; hide_shorts: boolean; custom_filters: string };
+type Settings = { adblock: boolean; hide_shorts: boolean; sponsorblock: boolean; custom_filters: string };
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const form = $<HTMLFormElement>("settings");
 const adblock = $<HTMLInputElement>("adblock");
 const hideShorts = $<HTMLInputElement>("hide_shorts");
-const filters = $<HTMLTextAreaElement>("custom_filters");
+const sponsorblock = $<HTMLInputElement>("sponsorblock");
+const filters =$<HTMLTextAreaElement>("custom_filters");
 const status = $("status");
 
 async function apply(refresh: boolean) {
   const settings: Settings = {
     adblock: adblock.checked,
     hide_shorts: hideShorts.checked,
+    sponsorblock: sponsorblock.checked,
     custom_filters: filters.value,
   };
   const buttons = form.querySelectorAll("button");
@@ -37,5 +39,6 @@ $("update").addEventListener("click", () => apply(true));
 invoke<Settings>("get_settings").then((settings) => {
   adblock.checked = settings.adblock;
   hideShorts.checked = settings.hide_shorts;
+  sponsorblock.checked = settings.sponsorblock;
   filters.value = settings.custom_filters;
 });
