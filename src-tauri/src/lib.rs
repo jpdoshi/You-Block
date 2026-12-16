@@ -185,12 +185,21 @@ fn open_settings(app: AppHandle) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-/// Places the toolbar across the top of the window and YouTube below it.
+/// Places the toolbar across the top of the window and YouTube below it, or fills the window in fullscreen.
 #[cfg(not(target_os = "linux"))]
-fn layout(window: &Window, toolbar: &Webview, youtube: &Webview) {
+pub(crate) fn layout(window: &Window, toolbar: &Webview, youtube: &Webview, fullscreen: bool) {
     let (Ok(size), Ok(scale)) = (window.inner_size(), window.scale_factor()) else {
         return;
     };
+    if fullscreen {
+        let _ = toolbar.hide();
+        let _ = youtube.set_bounds(Rect {
+            position: Position::Physical(PhysicalPosition::new(0, 0)),
+            size: Size::Physical(PhysicalSize::new(size.width, size.height)),
+        });
+        return;
+    }
+    let _ = toolbar.show();
     let bar = ((TOOLBAR_HEIGHT * scale).round() as u32).min(size.height);
     let _ = toolbar.set_bounds(Rect {
         position: Position::Physical(PhysicalPosition::new(0, 0)),
@@ -274,10 +283,13 @@ pub fn run() {
             webview::bind_layout(&toolbar, &youtube)?;
             #[cfg(not(target_os = "linux"))]
             {
-                let (w, t, y) = (window.clone(), toolbar, youtube.clone());
+                let fullscreen = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+                #[cfg(windows)]
+                webview::bind_fullscreen(&window, &toolbar, &youtube, fullscreen.clone())?;
+                let (w, t, y, fs) = (window.clone(), toolbar, youtube.clone(), fullscreen);
                 window.on_window_event(move |event| {
                     if let WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } = event {
-                        layout(&w, &t, &y);
+                        layout(&w, &t, &y, fs.load(std::sync::atomic::Ordering::Relaxed));
                     }
                 });
             }

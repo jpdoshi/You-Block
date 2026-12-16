@@ -1,5 +1,8 @@
 //! WebView2 hooks: request blocking and document-start script injection.
-use std::sync::{Mutex, atomic::Ordering};
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicBool, Ordering},
+};
 
 use tauri::{Manager, Webview};
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
@@ -168,6 +171,53 @@ pub fn attach(webview: &Webview, script: String) -> tauri::Result<()> {
         });
         if let Err(e) = result {
             eprintln!("failed to set up webview: {e}");
+        }
+    })
+}
+
+/// Hides the toolbar and fullscreens the window when the YouTube webview enters HTML5 fullscreen.
+pub fn bind_fullscreen(
+    window: &tauri::Window,
+    toolbar: &Webview,
+    youtube: &Webview,
+    fullscreen: Arc<AtomicBool>,
+) -> tauri::Result<()> {
+    let window = window.clone();
+    let toolbar = toolbar.clone();
+    let y_webview = youtube.clone();
+    let was_window_fs = Arc::new(AtomicBool::new(false));
+
+    youtube.with_webview(move |webview| unsafe {
+        let Ok(core) = webview.controller().CoreWebView2() else {
+            return;
+        };
+        let handler = ContainsFullScreenElementChangedEventHandler::create(Box::new(
+            move |sender, _| {
+                let Some(core) = sender else {
+                    return Ok(());
+                };
+                let mut is_fs = windows::core::BOOL::default();
+                core.ContainsFullScreenElement(&mut is_fs)?;
+                let is_fs = is_fs.as_bool();
+                if fullscreen.swap(is_fs, Ordering::Relaxed) == is_fs {
+                    return Ok(());
+                }
+                if is_fs {
+                    let already_fs = window.is_fullscreen().unwrap_or(false);
+                    was_window_fs.store(already_fs, Ordering::Relaxed);
+                    if !already_fs {
+                        let _ = window.set_fullscreen(true);
+                    }
+                } else if !was_window_fs.load(Ordering::Relaxed) {
+                    let _ = window.set_fullscreen(false);
+                }
+                crate::layout(&window, &toolbar, &y_webview, is_fs);
+                Ok(())
+            },
+        ));
+        let mut token = 0;
+        if let Err(e) = core.add_ContainsFullScreenElementChanged(&handler, &mut token) {
+            eprintln!("failed to hook fullscreen handler: {e}");
         }
     })
 }
