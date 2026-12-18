@@ -11,8 +11,22 @@
     "ytd-playlist-video-renderer",
     "ytd-playlist-panel-video-renderer",
     "yt-lockup-view-model",
+    "ytm-rich-item-renderer",
+    "ytm-video-with-context-renderer",
+    "ytm-compact-video-renderer",
+    "ytm-playlist-video-renderer",
+    "ytm-media-item",
+    "ytm-lockup-view-model",
+    "ytm-video-card-renderer",
   ].join(",");
-  const TITLE_SELECTORS = "#video-title, .yt-lockup-metadata-view-model__title";
+  const TITLE_SELECTORS = [
+    "#video-title",
+    ".yt-lockup-metadata-view-model__title",
+    ".media-item-headline .yt-core-attributed-string",
+    "h3.media-item-headline",
+    "h4.compact-media-item-headline .yt-core-attributed-string",
+    "h4.compact-media-item-headline",
+  ].join(", ");
 
   const branding = new Map(); // videoId -> { title, thumb } | null
   const pending = new Set();
@@ -105,7 +119,9 @@
       if (id) {
         if (!branding.has(id)) fetchBranding(id);
         else if (branding.get(id)?.title) {
-          const h1 = document.querySelector("h1.ytd-watch-metadata yt-formatted-string, ytd-watch-metadata h1");
+          const h1 = document.querySelector(
+            "h1.ytd-watch-metadata yt-formatted-string, ytd-watch-metadata h1, h2.slim-video-information-title .yt-core-attributed-string, h2.slim-video-information-title"
+          );
           if (h1) setTitle(h1, branding.get(id).title);
         }
       }

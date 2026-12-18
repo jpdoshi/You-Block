@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="toolbar_bg">#FF0F0F0F</color>
+    <color name="toolbar_fg">#FFF1F1F1</color>
+    <color name="toolbar_muted">#FFAAAAAA</color>
+    <color name="toolbar_border">#FF272727</color>
+    <color name="input_bg">#FF121212</color>
+    <color name="input_border">#FF303030</color>
+    <color name="accent">#FF3EA6FF</color>
+    <color name="sheet_bg">#FF181818</color>
+</resources>

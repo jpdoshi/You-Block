@@ -53,7 +53,9 @@
       if (id) load(id);
     }
     if (!segments.length) return;
-    const video = document.querySelector(".html5-video-player:not(.ad-showing) video");
+    const video =
+      document.querySelector(".html5-video-player:not(.ad-showing) video") ??
+      (!document.querySelector(".ad-showing") ? document.querySelector("video.html5-main-video") : null);
     if (!video) return;
     const t = video.currentTime;
     const seg = segments.find(({ range: [start, end] }) => t >= start && t < end - 0.3);

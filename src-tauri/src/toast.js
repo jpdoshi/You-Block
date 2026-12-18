@@ -6,9 +6,10 @@ const toast = (() => {
 
   const ensureHost = () => {
     if (host?.isConnected) return host;
+    const bottom = window.innerWidth < 768 ? "64px" : "16px";
     host = document.createElement("div");
     host.style.cssText =
-      "position:fixed;right:16px;bottom:16px;z-index:2147483647;display:flex;flex-direction:column;" +
+      `position:fixed;right:16px;bottom:${bottom};z-index:2147483647;display:flex;flex-direction:column;` +
       "align-items:flex-end;gap:8px;pointer-events:none;font:14px/1.4 system-ui,sans-serif";
     (document.body ?? document.documentElement).append(host);
     return host;

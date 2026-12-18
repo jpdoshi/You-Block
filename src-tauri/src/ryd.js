@@ -35,15 +35,20 @@
   function render(id) {
     const count = counts.get(id);
     if (count == null) return;
-    const button = document.querySelector("ytd-watch-metadata dislike-button-view-model button");
+    const button = document.querySelector(
+      "ytd-watch-metadata dislike-button-view-model button, ytm-slim-video-action-bar-renderer dislike-button-view-model button, segmented-like-dislike-button-view-model dislike-button-view-model button, dislike-button-view-model button"
+    );
     if (!button) return;
     let label = button.querySelector(".ryd-count");
     if (!label) {
       label = document.createElement("span");
       label.className = "ryd-count";
-      label.style.cssText = "margin-left:6px;font-size:14px;font-weight:500;pointer-events:none";
+      const mobile = window.innerWidth < 768;
+      label.style.cssText = mobile
+        ? "margin-left:4px;font-size:12px;font-weight:500;pointer-events:none"
+        : "margin-left:6px;font-size:14px;font-weight:500;pointer-events:none";
       button.style.width = "auto";
-      button.style.padding = "0 14px 0 10px";
+      button.style.padding = mobile ? "0 10px 0 8px" : "0 14px 0 10px";
       button.append(label);
     }
     const text = compact.format(count);

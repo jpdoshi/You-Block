@@ -19,8 +19,8 @@ const RESOURCES: (&str, &str) = (
     "https://raw.githubusercontent.com/brave/adblock-resources/master/dist/resources.json",
 );
 
-/// Covers both the old (`ytd-reel-shelf-renderer`) and the newer view-model markup,
-/// on home, search, watch-page sidebar, channel pages and the nav menus.
+/// Covers both desktop (`ytd-*`) and mobile (`ytm-*`) view-model markup,
+/// on home, search, watch-page sidebar, channel pages and nav menus.
 const SHORTS_SELECTORS: &[&str] = &[
     "ytd-reel-shelf-renderer",
     "ytd-rich-shelf-renderer[is-shorts]",
@@ -28,6 +28,14 @@ const SHORTS_SELECTORS: &[&str] = &[
     "ytd-rich-section-renderer:has(a[href^=\"/shorts/\"])",
     "ytd-item-section-renderer:has(grid-shelf-view-model a[href^=\"/shorts/\"])",
     "grid-shelf-view-model:has(a[href^=\"/shorts/\"])",
+    "ytm-reel-shelf-renderer",
+    "ytm-rich-section-renderer:has(a[href^=\"/shorts/\"])",
+    "ytm-rich-section-renderer:has(ytm-shorts-lockup-view-model)",
+    "ytm-rich-section-renderer:has(ytm-shorts-lockup-view-model-v2)",
+    "ytm-rich-item-renderer:has(a[href^=\"/shorts/\"])",
+    "ytm-video-with-context-renderer:has(a[href^=\"/shorts/\"])",
+    "ytm-compact-video-renderer:has(a[href^=\"/shorts/\"])",
+    "ytm-pivot-bar-item-renderer:has(.pivot-shorts)",
     "ytm-shorts-lockup-view-model",
     "ytm-shorts-lockup-view-model-v2",
     "ytd-video-renderer:has(a[href^=\"/shorts/\"])",
@@ -116,12 +124,27 @@ pub fn page_script(engine: &Engine, settings: &Settings, warnings: &[String]) ->
     let mut css = String::new();
     let mut scripts = String::new();
     if settings.adblock {
-        let res = engine.url_cosmetic_resources("https://www.youtube.com/");
+        let mut selectors = std::collections::BTreeSet::new();
+        for origin in ["https://www.youtube.com/", "https://m.youtube.com/"] {
+            let res = engine.url_cosmetic_resources(origin);
+            selectors.extend(res.hide_selectors);
+            if scripts.is_empty() {
+                scripts = res.injected_script;
+            }
+        }
         // One rule per selector, so one unsupported selector can't void the rest.
-        for selector in res.hide_selectors {
+        for selector in selectors {
             css.push_str(&format!("{selector}{{display:none!important}}\n"));
         }
-        scripts = res.injected_script;
+        for mobile_ad in [
+            "ytm-promoted-sparkles-web-renderer",
+            "ytm-promoted-video-renderer",
+            "ytm-ad-slot-renderer",
+            "ad-slot-renderer",
+            "ytm-companion-slot-renderer",
+        ] {
+            css.push_str(&format!("{mobile_ad}{{display:none!important}}\n"));
+        }
     }
     if settings.hide_shorts {
         // One rule per selector, so one unsupported selector can't void the rest.

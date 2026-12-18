@@ -5,6 +5,9 @@ mod webview;
 #[cfg(target_os = "linux")]
 #[path = "webview_linux.rs"]
 mod webview;
+#[cfg(target_os = "android")]
+#[path = "webview_android.rs"]
+mod webview;
 
 use std::{
     path::PathBuf,
@@ -17,17 +20,18 @@ use std::{
 use adblock::Engine;
 use serde::Serialize;
 use settings::Settings;
-use tauri::{
-    AppHandle, Manager, PhysicalPosition, PhysicalSize, State, Url, Webview,
-    WebviewUrl, WebviewWindowBuilder,
-    webview::WebviewBuilder,
-    window::WindowBuilder,
-};
-#[cfg(not(target_os = "linux"))]
+use tauri::{AppHandle, Manager, State, Url, Webview, WebviewUrl, WebviewWindowBuilder};
+#[cfg(not(target_os = "android"))]
+use tauri::{PhysicalPosition, PhysicalSize, webview::WebviewBuilder, window::WindowBuilder};
+#[cfg(not(any(target_os = "linux", target_os = "android")))]
 use tauri::{Position, Rect, Size, Window, WindowEvent};
 
 /// Height of the toolbar strip above YouTube, in logical pixels.
+#[cfg(not(target_os = "android"))]
 const TOOLBAR_HEIGHT: f64 = 44.0;
+#[cfg(target_os = "android")]
+const HOME: &str = "https://m.youtube.com/";
+#[cfg(not(target_os = "android"))]
 const HOME: &str = "https://www.youtube.com/";
 
 #[derive(Default)]
@@ -128,8 +132,13 @@ fn nav_reload(app: AppHandle) -> Result<(), String> {
 
 /// Turns what was typed into a YouTube address: YouTube links are opened as they are,
 /// youtu.be links are expanded, and anything else becomes a YouTube search.
-fn resolve_input(input: &str) -> String {
+pub(crate) fn resolve_input(input: &str) -> String {
     let text = input.trim();
+    let base_host = if cfg!(target_os = "android") {
+        "m.youtube.com"
+    } else {
+        "www.youtube.com"
+    };
     let candidate = if text.contains("://") {
         text.to_string()
     } else if !text.contains(' ') && text.contains('.') {
@@ -150,11 +159,11 @@ fn resolve_input(input: &str) -> String {
         if host == "youtu.be" {
             let id = url.path().trim_matches('/');
             if !id.is_empty() {
-                return format!("https://www.youtube.com/watch?v={id}");
+                return format!("https://{base_host}/watch?v={id}");
             }
         }
     }
-    Url::parse_with_params("https://www.youtube.com/results", [("search_query", text)])
+    Url::parse_with_params(&format!("https://{base_host}/results"), [("search_query", text)])
         .map(|u| u.to_string())
         .unwrap_or_else(|_| HOME.to_string())
 }
@@ -186,7 +195,7 @@ fn open_settings(app: AppHandle) -> Result<(), String> {
 }
 
 /// Places the toolbar across the top of the window and YouTube below it, or fills the window in fullscreen.
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "android")))]
 pub(crate) fn layout(window: &Window, toolbar: &Webview, youtube: &Webview, fullscreen: bool) {
     let (Ok(size), Ok(scale)) = (window.inner_size(), window.scale_factor()) else {
         return;
@@ -231,6 +240,7 @@ pub fn run() {
             let (engine, warnings) = blocker::build_engine(&dir, &settings, false);
             let script = blocker::page_script(&engine, &settings, &warnings);
 
+            #[cfg(target_os = "linux")]
             let data_dir = dir.clone();
             app.manage(AppState {
                 dir,
@@ -241,64 +251,75 @@ pub fn run() {
                 blocked_total: AtomicU32::new(0),
             });
 
-            let window = WindowBuilder::new(app, "main")
-                .title("you-block")
-                .inner_size(1200.0, 800.0)
-                .build()?;
-
-            let (init_size, init_bar) = if cfg!(target_os = "linux") {
-                (PhysicalSize::new(1, 1), 1)
-            } else {
-                let size = window.inner_size()?;
-                let bar = (TOOLBAR_HEIGHT * window.scale_factor()?).round() as u32;
-                (size, bar)
-            };
-            let toolbar = window.add_child(
-                WebviewBuilder::new("toolbar", WebviewUrl::App("toolbar.html".into())),
-                PhysicalPosition::new(0, 0),
-                PhysicalSize::new(init_size.width, init_bar),
-            )?;
-            // Start blank on platforms with native hooks so the blocker is in place before YouTube loads.
-            let url = if cfg!(any(windows, target_os = "linux")) {
-                "about:blank"
-            } else {
-                HOME
-            };
-            #[allow(unused_mut)]
-            let mut youtube_builder = WebviewBuilder::new("youtube", WebviewUrl::External(url.parse()?));
-            #[cfg(target_os = "linux")]
+            #[cfg(target_os = "android")]
             {
-                let ext_dir = webview::prepare_extension(app.handle(), &data_dir)?;
-                youtube_builder = youtube_builder
-                    .data_directory(data_dir.join("youtube"))
-                    .extensions_path(ext_dir);
-            }
-            let youtube = window.add_child(
-                youtube_builder,
-                PhysicalPosition::new(0, init_bar as i32),
-                PhysicalSize::new(init_size.width, init_size.height.saturating_sub(init_bar)),
-            )?;
-
-            #[cfg(target_os = "linux")]
-            webview::bind_layout(&toolbar, &youtube)?;
-            #[cfg(not(target_os = "linux"))]
-            {
-                let fullscreen = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-                #[cfg(windows)]
-                webview::bind_fullscreen(&window, &toolbar, &youtube, fullscreen.clone())?;
-                let (w, t, y, fs) = (window.clone(), toolbar, youtube.clone(), fullscreen);
-                window.on_window_event(move |event| {
-                    if let WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } = event {
-                        layout(&w, &t, &y, fs.load(std::sync::atomic::Ordering::Relaxed));
-                    }
-                });
+                webview::init(app.handle().clone(), script);
+                WebviewWindowBuilder::new(app, "main", WebviewUrl::External("about:blank".parse()?))
+                    .build()?;
+                return Ok(());
             }
 
-            #[cfg(any(windows, target_os = "linux"))]
-            webview::attach(&youtube, script)?;
-            #[cfg(not(any(windows, target_os = "linux")))]
-            let _ = (youtube, script);
-            Ok(())
+            #[cfg(not(target_os = "android"))]
+            {
+                let window = WindowBuilder::new(app, "main")
+                    .title("you-block")
+                    .inner_size(1200.0, 800.0)
+                    .build()?;
+
+                let (init_size, init_bar) = if cfg!(target_os = "linux") {
+                    (PhysicalSize::new(1, 1), 1)
+                } else {
+                    let size = window.inner_size()?;
+                    let bar = (TOOLBAR_HEIGHT * window.scale_factor()?).round() as u32;
+                    (size, bar)
+                };
+                let toolbar = window.add_child(
+                    WebviewBuilder::new("toolbar", WebviewUrl::App("toolbar.html".into())),
+                    PhysicalPosition::new(0, 0),
+                    PhysicalSize::new(init_size.width, init_bar),
+                )?;
+                // Start blank on platforms with native hooks so the blocker is in place before YouTube loads.
+                let url = if cfg!(any(windows, target_os = "linux")) {
+                    "about:blank"
+                } else {
+                    HOME
+                };
+                #[allow(unused_mut)]
+                let mut youtube_builder = WebviewBuilder::new("youtube", WebviewUrl::External(url.parse()?));
+                #[cfg(target_os = "linux")]
+                {
+                    let ext_dir = webview::prepare_extension(app.handle(), &data_dir)?;
+                    youtube_builder = youtube_builder
+                        .data_directory(data_dir.join("youtube"))
+                        .extensions_path(ext_dir);
+                }
+                let youtube = window.add_child(
+                    youtube_builder,
+                    PhysicalPosition::new(0, init_bar as i32),
+                    PhysicalSize::new(init_size.width, init_size.height.saturating_sub(init_bar)),
+                )?;
+
+                #[cfg(target_os = "linux")]
+                webview::bind_layout(&toolbar, &youtube)?;
+                #[cfg(not(target_os = "linux"))]
+                {
+                    let fullscreen = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+                    #[cfg(windows)]
+                    webview::bind_fullscreen(&window, &toolbar, &youtube, fullscreen.clone())?;
+                    let (w, t, y, fs) = (window.clone(), toolbar, youtube.clone(), fullscreen);
+                    window.on_window_event(move |event| {
+                        if let WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } = event {
+                            layout(&w, &t, &y, fs.load(std::sync::atomic::Ordering::Relaxed));
+                        }
+                    });
+                }
+
+                #[cfg(any(windows, target_os = "linux"))]
+                webview::attach(&youtube, script)?;
+                #[cfg(not(any(windows, target_os = "linux")))]
+                let _ = (youtube, script);
+                Ok(())
+            }
         })
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
