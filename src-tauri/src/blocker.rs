@@ -174,6 +174,26 @@ pub fn page_script(engine: &Engine, settings: &Settings, warnings: &[String]) ->
         fallback.push_str(include_str!("sponsorblock.js"));
         fallback.push_str("\n})();");
     }
+    #[cfg(target_os = "android")]
+    {
+        if settings.background_play {
+            fallback.push_str(
+                "\n(() => {\n\
+                 try {\n\
+                   Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });\n\
+                   Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });\n\
+                   const stopVis = (e) => e.stopImmediatePropagation();\n\
+                   document.addEventListener('visibilitychange', stopVis, true);\n\
+                   window.addEventListener('visibilitychange', stopVis, true);\n\
+                   document.addEventListener('webkitvisibilitychange', stopVis, true);\n\
+                   window.addEventListener('pagehide', stopVis, true);\n\
+                 } catch (e) {}\n\
+                 })();",
+            );
+        }
+        fallback.push('\n');
+        fallback.push_str(include_str!("android_player.js"));
+    }
     format!(
         "(() => {{\nif (!/(^|\\.)youtube\\.com$/.test(location.hostname)) return;\n\
          const style = document.createElement('style');\n\

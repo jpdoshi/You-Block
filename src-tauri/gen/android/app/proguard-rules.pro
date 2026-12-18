@@ -20,9 +20,14 @@
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
 
+-keepattributes *Annotation*
+
 -keep class com.jpdoshi.youblock.YouBlockNative {
     *;
 }
 -keepclassmembers class com.jpdoshi.youblock.MainActivity {
     public *;
+}
+-keepclassmembers class com.jpdoshi.youblock.MainActivity$YouBlockJsBridge {
+    @android.webkit.JavascriptInterface <methods>;
 }

@@ -9,6 +9,8 @@ pub struct Settings {
     pub sponsorblock: bool,
     pub dearrow: bool,
     pub return_dislike: bool,
+    pub background_play: bool,
+    pub pip_mode: bool,
     pub custom_filters: String,
 }
 
@@ -20,6 +22,8 @@ impl Default for Settings {
             sponsorblock: true,
             dearrow: true,
             return_dislike: false,
+            background_play: true,
+            pip_mode: true,
             custom_filters: String::new(),
         }
     }

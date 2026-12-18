@@ -60,6 +60,22 @@
             android:textColor="@color/toolbar_fg"
             android:textSize="14sp" />
 
+        <com.google.android.material.materialswitch.MaterialSwitch
+            android:id="@+id/switch_background_play"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Allow background play"
+            android:textColor="@color/toolbar_fg"
+            android:textSize="14sp" />
+
+        <com.google.android.material.materialswitch.MaterialSwitch
+            android:id="@+id/switch_pip_mode"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Picture-in-Picture (PiP) mode"
+            android:textColor="@color/toolbar_fg"
+            android:textSize="14sp" />
+
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

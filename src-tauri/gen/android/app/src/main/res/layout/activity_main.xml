@@ -10,10 +10,17 @@
         android:id="@+id/main_content"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
+        android:clipChildren="true"
         android:orientation="vertical">
 
         <LinearLayout
-            android:id="@+id/toolbar"
+            android:id="@+id/toolbar_container"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <LinearLayout
+                android:id="@+id/toolbar"
             android:layout_width="match_parent"
             android:layout_height="48dp"
             android:background="@color/toolbar_bg"
@@ -120,11 +127,12 @@
                 app:tint="@color/toolbar_fg" />
         </LinearLayout>
 
-        <View
-            android:id="@+id/toolbar_divider"
-            android:layout_width="match_parent"
-            android:layout_height="1dp"
-            android:background="@color/toolbar_border" />
+            <View
+                android:id="@+id/toolbar_divider"
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:background="@color/toolbar_border" />
+        </LinearLayout>
 
         <ProgressBar
             android:id="@+id/page_progress"
